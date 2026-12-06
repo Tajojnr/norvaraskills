@@ -71,6 +71,9 @@ function parseMaterials(value: unknown): Material[] {
 export default function CoursePlayer({ id }: { id: string }) {
   const { lang } = useLanguage();
   const L = (en: string, ha: string) => lang === "en" ? en : ha;
+  // Keep the latest language in a ref so switching language doesn't reload the lesson (which restarted the audio/video).
+  const langRef = useRef(lang);
+  useEffect(() => { langRef.current = lang; }, [lang]);
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [userId, setUserId] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export default function CoursePlayer({ id }: { id: string }) {
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [quizLoadedFor, setQuizLoadedFor] = useState("");
+  const [quizRetry, setQuizRetry] = useState(0);
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizSubmitting, setQuizSubmitting] = useState(false);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -98,6 +102,7 @@ export default function CoursePlayer({ id }: { id: string }) {
   useEffect(() => {
     let active = true;
     const load = async () => {
+      const english = langRef.current === "en";
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) {
         if (active) {
@@ -126,7 +131,7 @@ export default function CoursePlayer({ id }: { id: string }) {
         return;
       }
       if (!current) {
-        setError(lang === "en"
+        setError(english
           ? "This lesson was not found or you do not have access to it."
           : "Ba a sami wannan darasi ba ko ba ka da izinin shiga.");
         setLoading(false);
@@ -138,7 +143,7 @@ export default function CoursePlayer({ id }: { id: string }) {
       let nextImageUrl: string | null = null;
       if (courseItem.kind === "audio") {
         if (!courseItem.audio_path) {
-          setError(lang === "en" ? "This audio lesson has no recording yet." : "Wannan darasin sauti ba shi da rikodi tukuna.");
+          setError(english ? "This audio lesson has no recording yet." : "Wannan darasin sauti ba shi da rikodi tukuna.");
           setLoading(false);
           return;
         }
@@ -149,7 +154,7 @@ export default function CoursePlayer({ id }: { id: string }) {
             : Promise.resolve({ data: null, error: null }),
         ]);
         if (audioError || imageResult.error) {
-          setError(audioError?.message ?? imageResult.error?.message ?? (lang === "en" ? "Could not load this audio lesson." : "Ba a iya loda wannan darasin sauti ba."));
+          setError(audioError?.message ?? imageResult.error?.message ?? (english ? "Could not load this audio lesson." : "Ba a iya loda wannan darasin sauti ba."));
           setLoading(false);
           return;
         }
@@ -188,7 +193,7 @@ export default function CoursePlayer({ id }: { id: string }) {
 
     load();
     return () => { active = false; };
-  }, [id, lang, router, supabase]);
+  }, [id, router, supabase]);
 
   const saveProgress = useCallback(async (percent: number) => {
     if (!userId) return;
@@ -248,7 +253,7 @@ export default function CoursePlayer({ id }: { id: string }) {
     };
     void loadQuiz();
     return () => { active = false; };
-  }, [accessToken, completed, id, item?.kind, quizLoadedFor]);
+  }, [accessToken, completed, id, item?.kind, quizLoadedFor, quizRetry]);
 
   const submitQuiz = async () => {
     if (!accessToken || !questions.length || Object.keys(answers).length !== questions.length) return;
@@ -272,12 +277,12 @@ export default function CoursePlayer({ id }: { id: string }) {
   };
 
   if (loading) {
-    return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-sm font-semibold text-emerald-400">{L("Loading your lesson...", "Ana lodin darasinka...")}</div>;
+    return <div className="min-h-[100dvh] bg-slate-950 flex items-center justify-center text-sm font-semibold text-emerald-400">{L("Loading your lesson...", "Ana lodin darasinka...")}</div>;
   }
 
   if (error && !item) {
     return (
-      <main className="min-h-screen bg-slate-950 px-6 py-20 text-slate-100">
+      <main className="min-h-[100dvh] bg-slate-950 px-6 py-20 text-slate-100">
         <div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-slate-900 p-8 text-center">
           <h1 className="text-xl font-bold text-white">{L("Unable to open this lesson", "Ba a iya buɗe wannan darasi ba")}</h1>
           <p className="mt-3 text-sm text-slate-400">{error}</p>
@@ -291,10 +296,10 @@ export default function CoursePlayer({ id }: { id: string }) {
   if (!item) return null;
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
+    <main className="min-h-[100dvh] bg-slate-950 text-slate-100">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <Link href="/dashboard" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-white">
+          <Link href="/dashboard" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-white">
             <ArrowLeft className="h-4 w-4" /> {L("My learning", "Dakin karatu")}
           </Link>
           <div className="flex items-center gap-2 rounded-full border border-white/10 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300">
@@ -307,11 +312,11 @@ export default function CoursePlayer({ id }: { id: string }) {
           <div className="min-w-0 space-y-8">
             <section>
               <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-emerald-400">{item.kind === "audio" ? L("Audio lesson", "Darasin sauti") : L("Video lesson", "Darasin bidiyo")}</p>
-              <h1 className="mb-5 text-2xl font-black tracking-tight text-white sm:text-3xl">{item.title}</h1>
+              <h1 className="mb-5 break-words text-2xl font-black tracking-tight text-white sm:text-3xl">{item.title}</h1>
               {item.kind === "audio" ? (
                 <div className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
                   {imageUrl && <Image src={imageUrl} alt="" width={1200} height={675} unoptimized className="max-h-[28rem] w-full object-cover" />}
-                  <div className="p-5 sm:p-7">
+                  <div className="p-4 sm:p-7">
                     <audio
                       controls
                       preload="metadata"
@@ -319,13 +324,14 @@ export default function CoursePlayer({ id }: { id: string }) {
                       className="w-full"
                       onLoadedMetadata={(event) => {
                         const audio = event.currentTarget;
-                        if (audio.duration && progressRef.current > 0 && progressRef.current < 100) {
+                        // Browser-recorded WebM files can report an infinite duration; skip resume/progress maths for those.
+                        if (Number.isFinite(audio.duration) && audio.duration > 0 && progressRef.current > 0 && progressRef.current < 100) {
                           audio.currentTime = audio.duration * progressRef.current / 100;
                         }
                       }}
                       onTimeUpdate={(event) => {
                         const audio = event.currentTarget;
-                        if (audio.duration) void saveProgress(Math.floor(audio.currentTime / audio.duration * 100));
+                        if (Number.isFinite(audio.duration) && audio.duration > 0) void saveProgress(Math.floor(audio.currentTime / audio.duration * 100));
                       }}
                       onEnded={() => { void saveProgress(100); }}
                       onError={() => setPlayerError(true)}
@@ -360,7 +366,7 @@ export default function CoursePlayer({ id }: { id: string }) {
               )}
             </section>
 
-            <section className="rounded-2xl border border-white/10 bg-slate-900/60 p-5 sm:p-6">
+            <section className="rounded-2xl border border-white/10 bg-slate-900/60 p-4 sm:p-6">
               <div className="mb-5 flex items-center gap-3">
                 <span className="rounded-xl bg-sky-500/10 p-2.5 text-sky-300"><BookOpen className="h-5 w-5" /></span>
                 <div>
@@ -371,7 +377,7 @@ export default function CoursePlayer({ id }: { id: string }) {
               {materials.length ? (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {materials.map((material) => (
-                    <a key={`${material.url}-${material.title}`} href={material.url} target="_blank" rel="noopener noreferrer" className="group flex items-center gap-3 rounded-xl border border-white/5 bg-slate-950/60 p-4 transition hover:border-emerald-500/30 hover:bg-slate-950">
+                    <a key={`${material.url}-${material.title}`} href={material.url} target="_blank" rel="noopener noreferrer" className="group flex min-h-14 items-center gap-3 rounded-xl border border-white/5 bg-slate-950/60 p-4 transition hover:border-emerald-500/30 hover:bg-slate-950">
                       <FileText className="h-5 w-5 shrink-0 text-emerald-400" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-white">{material.title}</span>
@@ -385,7 +391,7 @@ export default function CoursePlayer({ id }: { id: string }) {
             </section>
 
             {item.kind === "audio" ? (
-              <section className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-slate-900/60 p-5 sm:p-6">
+              <section className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-slate-900/60 p-4 sm:p-6">
                 <div className="mb-4 flex items-center gap-3">
                   <span className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-300"><BookOpen className="h-5 w-5" /></span>
                   <div>
@@ -393,10 +399,10 @@ export default function CoursePlayer({ id }: { id: string }) {
                     <p className="text-xs text-slate-400">{L("Review the key ideas for this audio lesson", "Duba muhimman abubuwan wannan darasin sauti")}</p>
                   </div>
                 </div>
-                <p className="whitespace-pre-line text-sm leading-7 text-slate-300">{item.summary || L("No extra notes for this lesson.", "Babu ƙarin bayani game da wannan darasi.")}</p>
+                <p className="whitespace-pre-line break-words text-sm leading-7 text-slate-300">{item.summary || L("No extra notes for this lesson.", "Babu ƙarin bayani game da wannan darasi.")}</p>
               </section>
             ) : (
-            <section className={`rounded-2xl border p-5 sm:p-6 ${completed ? "border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-slate-900/60" : "border-white/10 bg-slate-900/40"}`}>
+            <section className={`rounded-2xl border p-4 sm:p-6 ${completed ? "border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-slate-900/60" : "border-white/10 bg-slate-900/40"}`}>
               <div className="mb-4 flex items-center gap-3">
                 <span className={`rounded-xl p-2.5 ${completed ? "bg-emerald-500/10 text-emerald-300" : "bg-slate-800 text-slate-500"}`}>
                   {completed ? <Check className="h-5 w-5" /> : <LockKeyhole className="h-5 w-5" />}
@@ -407,12 +413,12 @@ export default function CoursePlayer({ id }: { id: string }) {
                 </div>
               </div>
               {completed ? (
-                <p className="whitespace-pre-line text-sm leading-7 text-slate-300">{item.summary || L("A summary for this lesson will be added soon.", "Za a saka taƙaitaccen wannan darasi nan ba da jimawa ba.")}</p>
+                <p className="whitespace-pre-line break-words text-sm leading-7 text-slate-300">{item.summary || L("A summary for this lesson will be added soon.", "Za a saka taƙaitaccen wannan darasi nan ba da jimawa ba.")}</p>
               ) : <p className="text-sm text-slate-500">{L("Finish watching the video to reveal the summary and optional quiz.", "Kammala kallon bidiyon domin buɗe taƙaitawa da tambayoyi na zaɓi.")}</p>}
             </section>
             )}
 
-            {item.kind === "video" && <section className={`rounded-2xl border p-5 sm:p-6 ${completed ? "border-white/10 bg-slate-900/60" : "border-white/5 bg-slate-900/30 opacity-75"}`}>
+            {item.kind === "video" && <section className={`rounded-2xl border p-4 sm:p-6 ${completed ? "border-white/10 bg-slate-900/60" : "border-white/5 bg-slate-900/30 opacity-75"}`}>
               <div className="mb-5 flex items-center gap-3">
                 <span className={`rounded-xl p-2.5 ${completed ? "bg-violet-500/10 text-violet-300" : "bg-slate-800 text-slate-500"}`}><CircleHelp className="h-5 w-5" /></span>
                 <div>
@@ -425,7 +431,7 @@ export default function CoursePlayer({ id }: { id: string }) {
               ) : quizLoading ? (
                 <p className="text-sm text-slate-500">{L("Loading quiz...", "Ana lodin tambayoyi...")}</p>
               ) : quizLoadedFor !== id ? (
-                <button type="button" onClick={() => setQuizLoadedFor("retry")} className="text-sm font-semibold text-emerald-400 hover:text-emerald-300">
+                <button type="button" onClick={() => { setError(null); setQuizRetry((count) => count + 1); }} className="min-h-11 text-sm font-semibold text-emerald-400 hover:text-emerald-300">
                   {L("Could not load the quiz. Try again.", "Ba a iya loda tambayoyin ba. Sake gwadawa.")}
                 </button>
               ) : questions.length ? (
@@ -435,16 +441,16 @@ export default function CoursePlayer({ id }: { id: string }) {
                       <legend className="mb-3 text-sm font-semibold leading-relaxed text-white">{questionIndex + 1}. {question.question}</legend>
                       <div className="grid gap-2">
                         {question.options.map((option, optionIndex) => (
-                          <label key={option} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${answers[questionIndex] === optionIndex ? "border-emerald-500/50 bg-emerald-500/10 text-white" : "border-white/5 bg-slate-950/50 text-slate-300 hover:border-white/15"}`}>
+                          <label key={`${optionIndex}-${option}`} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${answers[questionIndex] === optionIndex ? "border-emerald-500/50 bg-emerald-500/10 text-white" : "border-white/5 bg-slate-950/50 text-slate-300 hover:border-white/15"}`}>
                             <input
                               type="radio"
                               name={`question-${questionIndex}`}
                               value={optionIndex}
                               checked={answers[questionIndex] === optionIndex}
                               onChange={() => setAnswers((current) => ({ ...current, [questionIndex]: optionIndex }))}
-                              className="accent-emerald-500"
+                              className="h-4 w-4 shrink-0 accent-emerald-500"
                             />
-                            {option}
+                            <span className="min-w-0 break-words">{option}</span>
                           </label>
                         ))}
                       </div>
@@ -466,12 +472,12 @@ export default function CoursePlayer({ id }: { id: string }) {
                       type="button"
                       disabled={quizSubmitting || Object.keys(answers).length !== questions.length}
                       onClick={() => { void submitQuiz(); }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
                     >
                       <Check className="h-4 w-4" /> {quizSubmitting ? L("Submitting...", "Ana aikawa...") : L("Submit answers", "Aika amsoshi")}
                     </button>
                     {quizResult && (
-                      <button type="button" onClick={() => { setAnswers({}); setQuizResult(null); }} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">
+                      <button type="button" onClick={() => { setAnswers({}); setQuizResult(null); }} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5 sm:w-auto">
                         <RotateCcw className="h-4 w-4" /> {L("Try again", "Sake gwadawa")}
                       </button>
                     )}
@@ -484,20 +490,20 @@ export default function CoursePlayer({ id }: { id: string }) {
 
             <div className="flex flex-col justify-between gap-3 border-t border-white/5 pt-5 sm:flex-row">
               {previous ? (
-                <Link href={`/dashboard/courses/${previous.id}`} className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">
-                  <ArrowLeft className="h-4 w-4" /><span className="max-w-52 truncate">{previous.title}</span>
+                <Link href={`/dashboard/courses/${previous.id}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">
+                  <ArrowLeft className="h-4 w-4 shrink-0" /><span className="max-w-52 truncate">{previous.title}</span>
                 </Link>
               ) : <span />}
               {next && (
-                <Link href={`/dashboard/courses/${next.id}`} className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400">
-                  <span className="max-w-52 truncate">{next.title}</span><ArrowRight className="h-4 w-4" />
+                <Link href={`/dashboard/courses/${next.id}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400">
+                  <span className="max-w-52 truncate">{next.title}</span><ArrowRight className="h-4 w-4 shrink-0" />
                 </Link>
               )}
             </div>
           </div>
 
           <aside className="space-y-5 lg:sticky lg:top-6 lg:self-start">
-            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-4 sm:p-5">
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-400">{L("Your course", "Darasinka")}</p>
@@ -505,12 +511,12 @@ export default function CoursePlayer({ id }: { id: string }) {
                 </div>
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-300">{lessonIndex + 1}/{lessons.length}</span>
               </div>
-              <div className="max-h-[55vh] space-y-1 overflow-y-auto">
+              <div className="max-h-[55dvh] space-y-1 overflow-y-auto">
                 {lessons.map((lesson, index) => {
                   const isCurrent = lesson.id === id;
                   const isComplete = (isCurrent ? progress : progressByLesson[lesson.id] ?? 0) >= 100;
                   return (
-                    <Link key={lesson.id} href={`/dashboard/courses/${lesson.id}`} className={`flex items-start gap-3 rounded-xl p-3 transition ${isCurrent ? "bg-emerald-500/10 ring-1 ring-emerald-500/20" : "hover:bg-white/5"}`}>
+                    <Link key={lesson.id} href={`/dashboard/courses/${lesson.id}`} className={`flex min-h-11 items-start gap-3 rounded-xl p-3 transition ${isCurrent ? "bg-emerald-500/10 ring-1 ring-emerald-500/20" : "hover:bg-white/5"}`}>
                       <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${isCurrent ? "bg-emerald-500 text-slate-950" : "bg-slate-800 text-slate-400"}`}>
                         {isComplete ? <Check className="h-3.5 w-3.5" /> : index + 1}
                       </span>
@@ -519,7 +525,7 @@ export default function CoursePlayer({ id }: { id: string }) {
                   );
                 })}
               </div>
-              <Link href="/dashboard" className="mt-4 block border-t border-white/5 pt-4 text-center text-xs font-bold text-emerald-400 hover:text-emerald-300">
+              <Link href="/dashboard" className="mt-4 flex min-h-11 items-center justify-center border-t border-white/5 pt-4 text-center text-xs font-bold text-emerald-400 hover:text-emerald-300">
                 {L("Back to all learning", "Koma dukkan darussa")}
               </Link>
             </div>
